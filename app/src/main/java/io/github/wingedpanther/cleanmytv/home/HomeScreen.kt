@@ -565,13 +565,26 @@ private fun ShelfLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (
         // the bottom edge of the safe area.
         val lowered by HomeShelf.lowered
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        var firstBottom by remember { mutableStateOf(0f) }
+        // Where the first row ends with the shelf up and still. It is only taken at rest: taken while the shelf
+        // moved, it fed the moving position back into the target, and the slide restarted from a standstill
+        // every few frames (it stuttered, and even stepped back).
+        val firstBottom = remember { floatArrayOf(0f) }
         val screenPx = constraints.maxHeight.toFloat()
         val margin = with(androidx.compose.ui.platform.LocalDensity.current) { (SAFE_Y + 8.dp).toPx() }
-        val target = if (lowered && firstBottom > 0f) (screenPx - margin - firstBottom).coerceAtLeast(0f) else 0f
-        val sink by animateFloatAsState(target, tween(420, easing = FastOutSlowInEasing), label = "sink")
-        val sinkNow by androidx.compose.runtime.rememberUpdatedState(sink)
-        LaunchedEffect(lowered) { if (lowered) runCatching { list.scrollToItem(0) } }
+        // Read only in the layer below, so the slide redraws one layer and recomposes nothing.
+        val sink = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(lowered, screenPx) {
+            if (lowered) {
+                runCatching { list.scrollToItem(0) }
+                // The first row placed at the top of the list (and, on a fresh start, placed at all) before
+                // measuring the way down.
+                repeat(3) { if (firstBottom[0] <= 0f || it == 0) withFrameNanos { } }
+                val bottom = firstBottom[0]
+                if (bottom > 0f) sink.animateTo((screenPx - margin - bottom).coerceAtLeast(0f), tween(420, easing = FastOutSlowInEasing))
+            } else sink.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
+        }
+        // The top fade goes as the shelf leaves and comes back once it is up again: two changes per slide.
+        val up by remember { androidx.compose.runtime.derivedStateOf { sink.value == 0f && !sink.isRunning } }
         Column(Modifier.fillMaxSize()) {
             // Greeting on the left; on the right the clock, the date, and the quick-settings icons under them.
             Row(Modifier.fillMaxWidth().padding(start = SAFE_X, end = SAFE_X, top = SAFE_Y), verticalAlignment = Alignment.Top) {
@@ -589,8 +602,13 @@ private fun ShelfLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (
                     }
                 }
             }
-            Sections(home, ui, Modifier.fillMaxSize().graphicsLayer { translationY = sink }, PaddingValues(start = SAFE_X - BLEED, end = SAFE_X - BLEED, top = open, bottom = 96.dp),
-                dockWidth = 200.dp, list = list, fade = sink == 0f, onFirstRow = { bottom -> firstBottom = bottom - sinkNow })
+            // Kept the same between slides, so a slide's start and end don't recompose the rows: the move is
+            // the layer's offset, the fade its own layer's alpha, both read when drawing.
+            val moved = remember { Modifier.fillMaxSize().graphicsLayer { translationY = sink.value } }
+            val fadeOn = remember { { up && !HomeShelf.lowered.value } }
+            val onFirst = remember { { bottom: Float -> if (sink.value == 0f && !sink.isRunning) firstBottom[0] = bottom } }
+            Sections(home, ui, moved, PaddingValues(start = SAFE_X - BLEED, end = SAFE_X - BLEED, top = open, bottom = 96.dp),
+                dockWidth = 200.dp, list = list, fade = fadeOn, onFirstRow = onFirst)
         }
     }
 }
@@ -653,7 +671,7 @@ private fun RailLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (Q
 
 @Composable
 private fun Sections(home: Home, ui: Ui, modifier: Modifier, padding: PaddingValues, dockWidth: Dp, showFolders: Boolean = true,
-                     list: androidx.compose.foundation.lazy.LazyListState? = null, fade: Boolean = true, onFirstRow: ((Float) -> Unit)? = null) {
+                     list: androidx.compose.foundation.lazy.LazyListState? = null, fade: () -> Boolean = ALWAYS, onFirstRow: ((Float) -> Unit)? = null) {
     val cfg = ui.cfg
     BoxWithConstraints(modifier) {
         val inner = maxWidth - padding.calcHorizontal() - BLEED * 2
@@ -702,9 +720,12 @@ private fun Sections(home: Home, ui: Ui, modifier: Modifier, padding: PaddingVal
         }
         // Rows scrolling up fade out over the top 28 dp instead of being sliced by a hard edge.
         // Not while the shelf is lowered: the fade would hang over the open wallpaper.
-        if (fade) TopFade(Modifier.fillMaxWidth().height(28.dp))
+        TopFade(Modifier.fillMaxWidth().height(28.dp).graphicsLayer { alpha = if (fade()) 1f else 0f })
     }
 }
+
+/** fade for the layouts whose rows never slide away. */
+private val ALWAYS: () -> Boolean = { true }
 
 private fun PaddingValues.calcHorizontal(): Dp =
     calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)
