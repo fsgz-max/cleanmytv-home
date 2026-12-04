@@ -179,6 +179,31 @@ internal object Running {
 }
 
 /** Screen off now, a sleep timer, and a restart. */
+/**
+ * The HDMI-CEC guard (assets/cecguard.sh): on the A95X the vendor's CEC service sometimes holds a core flat
+ * out while the TV is off. The guard, a root shell loop, pauses it nine tenths of the time while it spins.
+ * Home starts it once per boot on boxes with root and that service; it keeps running when Home doesn't.
+ */
+internal object CecGuard {
+    private const val SVC = "/vendor/bin/hw/android.hardware.tv.cec@1.0-service"
+    private const val STATE = "/data/local/tmp/cecguard.state"
+
+    fun ensure(ctx: Context) {
+        if (!File(SVC).exists() || !Shell.root()) return
+        val script = File(ctx.filesDir, "cecguard.sh")
+        val text = runCatching { ctx.assets.open("cecguard.sh").use { it.readBytes() } }.getOrNull() ?: return
+        if (!script.isFile || !script.readBytes().contentEquals(text)) { script.writeBytes(text); script.setReadable(true, false) }
+        // A guard from an older Home keeps running until the box restarts; the running one is found by its pid
+        // file and its command line, so a recycled pid is not mistaken for it.
+        Shell.run("p=\$(cat /data/local/tmp/cecguard.pid 2>/dev/null); " +
+            "if [ -n \"\$p\" ] && grep -q cecguard /proc/\$p/cmdline 2>/dev/null; then :; " +
+            "else nohup sh ${script.path} >/dev/null 2>&1 & fi")
+    }
+
+    /** "holding" while it holds the service back, "calm" when it watches, null when it isn't running here. */
+    fun state(): String? = runCatching { File(STATE).readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+}
+
 internal object Power {
     private val handler = Handler(Looper.getMainLooper())
     private val _timerEnd = MutableStateFlow(0L)
@@ -232,6 +257,12 @@ internal fun LazyListScope.systemRows(ctx: Context, accent: Color, tick: Int, re
     item("sys-cpu") {
         val t = remember(tick) { SysInfo.temperature() }
         PanelRow(L("Processor", "Процессор"), t?.let { "$it °C" } ?: "—", if ((t ?: 0) >= 80) L("Hot: give the box some air", "Горячо: дайте приставке воздуха") else null, accent) {}
+    }
+    CecGuard.state()?.let { s ->
+        item("sys-cec") {
+            PanelRow(L("HDMI-CEC guard", "Сторож HDMI-CEC"), if (s == "holding") L("Holding the service back", "Сдерживает службу") else L("Watching", "Следит"),
+                L("Keeps the TV-control service from heating the box while the TV is off", "Не даёт службе управления телевизором греть приставку, пока ТВ выключен"), accent) {}
+        }
     }
     item("sys-net") {
         val (kind, ip) = remember(tick) { SysInfo.network(ctx) }

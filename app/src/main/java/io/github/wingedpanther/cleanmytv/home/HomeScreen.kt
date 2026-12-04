@@ -151,6 +151,11 @@ private fun onAccent(c: Color): Color = if (c.luminance() > 0.36f) GROUND else T
 /** Shades a ground-tinted scrim, so overlays keep the world's green-black instead of plain black. */
 private fun scrim(alpha: Float) = GROUND.copy(alpha = alpha)
 
+/** Under the idle screen's clock: clear at the top, darker towards the bottom where the clock sits. */
+private val IDLE_SHADE = Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.5f))
+/** How long the idle screen plays a living wallpaper before holding it still. */
+private const val STILL_AFTER_MS = 60 * 60_000L
+
 // A 1080p TV is 960x540 dp; 5% of each edge stays clear because some TVs crop it.
 private val SAFE_X = 48.dp
 private val SAFE_Y = 27.dp
@@ -312,6 +317,9 @@ fun HomeScreen(visualiser: Visualiser, appsVersion: Int, open: androidx.compose.
         idle = true
     }
     val shown by animateFloatAsState(if (idle) 0f else 1f, tween(if (idle) 1200 else 250), label = "idle")
+    // An hour into the idle screen nobody is watching: the living wallpaper holds still, and the box cools.
+    var still by remember { mutableStateOf(false) }
+    LaunchedEffect(idle) { still = false; if (idle) { delay(STILL_AFTER_MS); still = true } }
     LaunchedEffect(open.value) {
         when (open.value) {
             "inputs" -> showInputs = true
@@ -390,8 +398,9 @@ fun HomeScreen(visualiser: Visualiser, appsVersion: Int, open: androidx.compose.
     Box(Modifier.fillMaxSize().onSizeChanged { screen = it }.onPreviewKeyEvent(onKey)) {
         if (live != null) {
             // Nothing opaque may be drawn over it: the video shows through Home's window.
-            LiveWallpaper(live, Modifier.fillMaxSize())
-            liveStrip?.let { LiveShadeLayer(it) }
+            LiveWallpaper(live, still, Modifier.fillMaxSize())
+            // The idle screen shows the video bright: the dim and the shades go with the tiles.
+            liveStrip?.let { if (shown >= 1f) LiveShadeLayer(it) else Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) { LiveShadeLayer(it) } }
         } else if (useBaked) {
             BackdropLayer(baked!!)
         } else {
@@ -423,7 +432,11 @@ fun HomeScreen(visualiser: Visualiser, appsVersion: Int, open: androidx.compose.
                 if (cfg.visualiser) Bars(visualiser, cfg, accent, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
             }
         }
-        if (shown < 1f) IdleClock(ui, Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - shown })
+        if (shown < 1f) {
+            // Just enough shade low down for the clock to read over a bright picture.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - shown }.background(IDLE_SHADE))
+            IdleClock(ui, Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = 1f - shown })
+        }
         if (moving != null) MoveHint(accent, Modifier.align(Alignment.BottomCenter))
     }
 

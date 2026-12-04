@@ -101,39 +101,57 @@ object LiveWall {
 /**
  * Plays [file] on a loop, silent, filling the screen. The surface goes away whenever Home is hidden, which
  * releases the player, so nothing decodes while an app is in front; it starts again when Home comes back.
+ * [paused] holds the picture still: the video costs about half a core (decoder, compositor), so a screen
+ * saver left alone for long stops it and the box cools down.
  */
 @Composable
-internal fun LiveWallpaper(file: File, modifier: Modifier) {
+internal fun LiveWallpaper(file: File, paused: Boolean, modifier: Modifier) {
     // A new loop needs a new view: the factory runs once, and its player would keep the first file (it used to:
     // only the first loop chosen ever played).
-    key(file.path) { LoopView(file, modifier) }
+    key(file.path) { LoopView(file, paused, modifier) }
 }
 
 @Composable
-private fun LoopView(file: File, modifier: Modifier) {
+private fun LoopView(file: File, paused: Boolean, modifier: Modifier) {
     AndroidView(modifier = modifier, factory = { c ->
-        SurfaceView(c).apply {
-            holder.addCallback(object : SurfaceHolder.Callback {
-                private var player: MediaPlayer? = null
-                override fun surfaceCreated(h: SurfaceHolder) {
-                    player = runCatching {
-                        MediaPlayer().apply {
-                            setDisplay(h)
-                            setDataSource(file.path)
-                            isLooping = true
-                            setVolume(0f, 0f)
-                            setOnPreparedListener { p ->
-                                runCatching { p.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING) }
-                                p.start()
-                            }
-                            setOnErrorListener { _, what, extra -> Log.w(TAG, "living wallpaper ${file.name}: $what/$extra"); true }
-                            prepareAsync()
-                        }
-                    }.onFailure { Log.w(TAG, "living wallpaper ${file.name}: $it") }.getOrNull()
+        SurfaceView(c).apply { val loop = Loop(file); tag = loop; holder.addCallback(loop) }
+    }, update = { v -> (v.tag as? Loop)?.paused = paused })
+}
+
+/** The player behind one SurfaceView: made when the surface appears, released when it goes. */
+private class Loop(private val file: File) : SurfaceHolder.Callback {
+    private var player: MediaPlayer? = null
+    private var prepared = false
+    var paused = false
+        set(v) { field = v; follow() }
+
+    private fun follow() {
+        val p = player ?: return
+        if (!prepared) return
+        runCatching { if (paused) { if (p.isPlaying) p.pause() } else if (!p.isPlaying) p.start() }
+    }
+
+    override fun surfaceCreated(h: SurfaceHolder) {
+        prepared = false
+        player = runCatching {
+            MediaPlayer().apply {
+                setDisplay(h)
+                setDataSource(file.path)
+                isLooping = true
+                setVolume(0f, 0f)
+                setOnPreparedListener { p ->
+                    runCatching { p.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING) }
+                    prepared = true
+                    // Started even when paused, for one frame: a player that never started shows nothing.
+                    p.start()
+                    if (paused) p.pause()
                 }
-                override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hgt: Int) {}
-                override fun surfaceDestroyed(h: SurfaceHolder) { runCatching { player?.release() }; player = null }
-            })
-        }
-    })
+                setOnErrorListener { _, what, extra -> Log.w(TAG, "living wallpaper ${file.name}: $what/$extra"); true }
+                prepareAsync()
+            }
+        }.onFailure { Log.w(TAG, "living wallpaper ${file.name}: $it") }.getOrNull()
+    }
+
+    override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hgt: Int) {}
+    override fun surfaceDestroyed(h: SurfaceHolder) { runCatching { player?.release() }; player = null; prepared = false }
 }

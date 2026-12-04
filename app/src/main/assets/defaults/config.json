@@ -68,7 +68,7 @@
   "slide_from": "mine",
   "clock": "time_date",
   "greeting": "",
-  "idle_minutes": 0,
+  "idle_minutes": 10,
   "weather_place": "Кишинёв",
   "weather_lat": 47.00902,
   "weather_lon": 28.85938,

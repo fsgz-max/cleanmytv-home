@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         open.value = intent.getStringExtra(OPEN)
         // The built-in themes, drawn on the TV once, for the theme carousel (ThemeArt.kt).
         Thread({ BuiltInThemes.ensure(applicationContext); ThemeThumbs.preload(applicationContext) }, "Themes").apply { priority = Thread.MIN_PRIORITY }.start()
+        Thread({ CecGuard.ensure(applicationContext) }, "CecGuard").apply { priority = Thread.MIN_PRIORITY }.start()
         setContent { HomeScreen(visualiser, appsVersion.intValue, open) }
         // Home paints every pixel itself (Backdrop.kt): the theme's black window background under it was
         // one more full-screen fill on every frame.

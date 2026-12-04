@@ -49,6 +49,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+/** The screen saver's choices, in minutes without a button press; 0 is off. */
+private val IDLE_MINUTES = listOf(0, 5, 10, 20, 30, 60)
+
 /** A Home setting the panel changes with left and right. */
 private class HomeChoice(val key: String, val label: String, val options: List<String>, val current: Int, val hint: String? = null,
                          val onOk: (() -> Unit)? = null, val set: ((Int) -> Unit)?)
@@ -90,6 +93,11 @@ internal fun LazyListScope.homeRows(ctx: Context, accent: Color, tick: Int, refr
             if (lives.isEmpty()) L("No video loops on this TV yet", "На этой приставке пока нет видео")
             else LiveWall.credit(cfg.liveWall)?.let { L("Video: $it", "Видео: $it") } ?: L("A video loop behind Home", "Зацикленное видео за главным экраном"),
             set = if (lives.isEmpty()) null else { i -> put("live_wall" to (if (i == 0) "" else lives[i - 1].first)) }),
+        HomeChoice("idle", L("Screen saver", "Заставка"), IDLE_MINUTES.map { if (it == 0) L("Off", "Выкл") else L("after $it min", "через $it мин") },
+            IDLE_MINUTES.indexOfFirst { it >= cfg.idleMinutes }.let { if (it < 0) IDLE_MINUTES.size - 1 else it },
+            L("The tiles fade away and the wallpaper, a big clock and the weather stay; any button brings them back. After an hour a living wallpaper holds still, so the box cools down.",
+              "Плитки гаснут, остаются обои, крупные часы и погода; любая кнопка возвращает всё. Через час живые обои замирают, чтобы приставка остывала."),
+            set = { i -> put("idle_minutes" to IDLE_MINUTES[i]) }),
         HomeChoice("stats", L("Live numbers", "Показатели"), listOf(L("Off", "Выкл"), L("On", "Вкл")),
             if (cfg.stats) 1 else 0, L("Temperature, frames a second and free memory under the clock", "Температура, кадры в секунду и свободная память под часами"),
             set = { i -> put("stats" to (i == 1)) }),
