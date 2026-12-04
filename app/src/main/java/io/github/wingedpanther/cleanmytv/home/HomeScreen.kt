@@ -126,6 +126,9 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.animation.core.animate
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Calendar
@@ -341,8 +344,12 @@ fun HomeScreen(visualiser: Visualiser, appsVersion: Int, open: androidx.compose.
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(home.first, cfg.layout) { if (home.first != null) runCatching { first.requestFocus() } }
-    val homeTick by HomeShelf.homeTick
-    LaunchedEffect(homeTick) { if (homeTick > 0 && home.first != null) runCatching { first.requestFocus() } }
+    // Home pressed: focus back on the first app. Watched in an effect, not read here: read here, every press
+    // recomposed this whole screen, and on the A95X that was part of the stall going down from All apps.
+    val hasFirst = androidx.compose.runtime.rememberUpdatedState(home.first != null)
+    LaunchedEffect(Unit) {
+        snapshotFlow { HomeShelf.homeTick.intValue }.collect { t -> if (t > 0 && hasFirst.value) runCatching { first.requestFocus() } }
+    }
     // The focused app's colour lives in a holder only FollowTint reads, so a focus move recomposes the
     // tint alone and not the whole screen (it used to, even with the tint off).
     val focusTint = remember { mutableStateOf<Color?>(null) }
@@ -578,15 +585,34 @@ private fun ShelfLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (
         val sink = remember { androidx.compose.animation.core.Animatable(0f) }
         LaunchedEffect(lowered, screenPx) {
             if (lowered) {
-                // Only the list that is on screen: a lazy list that was never laid out (a small home is a plain
-                // column) waits for its first layout, forever, and the shelf never went down.
-                if (list.layoutInfo.totalItemsCount > 0) runCatching { list.scrollToItem(0) }
-                runCatching { scroll.scrollTo(0) }
-                // The first row placed at the top of the list (and, on a fresh start, placed at all) before
-                // measuring the way down.
-                repeat(3) { if (firstBottom[0] <= 0f || it == 0) withFrameNanos { } }
+                if (list.layoutInfo.totalItemsCount > 0) {
+                    // A long home in a lazy list: back to the top, and placed there, before measuring the way down.
+                    // (Only the list on screen: one never laid out waits for its first layout, forever.)
+                    runCatching { list.scrollToItem(0) }
+                    repeat(3) { if (firstBottom[0] <= 0f || it == 0) withFrameNanos { } }
+                } else repeat(3) { if (firstBottom[0] <= 0f) withFrameNanos { } } // a fresh start: not placed yet
                 val bottom = firstBottom[0]
-                if (bottom > 0f) sink.animateTo((screenPx - margin - bottom).coerceAtLeast(0f), tween(420, easing = FastOutSlowInEasing))
+                if (bottom <= 0f) return@LaunchedEffect
+                val target = (screenPx - margin - bottom).coerceAtLeast(0f)
+                // Going down from All apps the rows scroll back to the top while they sink, in step, so they
+                // travel in one slide from where they were to the bottom. (They used to jump to the top, stand
+                // still for a few frames and only then slide down: it looked like a freeze.) A longer way takes
+                // a little longer, not twice as long.
+                val off = scroll.value.toFloat()
+                val ms = (420 * kotlin.math.sqrt(((target + off) / target.coerceAtLeast(1f)).coerceIn(1f, 2.5f))).toInt()
+                val spec = tween<Float>(ms, easing = FastOutSlowInEasing)
+                coroutineScope {
+                    launch { sink.animateTo(target, spec) }
+                    // Ahead of the focus moving to the first app, which would stop short at the row's top edge.
+                    if (off > 0f) launch {
+                        runCatching {
+                            scroll.scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) {
+                                var at = off
+                                animate(off, 0f, animationSpec = spec) { v, _ -> scrollBy(v - at); at = v }
+                            }
+                        }
+                    }
+                }
             } else sink.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
         }
         // The top fade goes as the shelf leaves and comes back once it is up again: two changes per slide.
