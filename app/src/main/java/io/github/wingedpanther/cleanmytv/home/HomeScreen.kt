@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -402,7 +402,9 @@ fun HomeScreen(visualiser: Visualiser, appsVersion: Int, open: androidx.compose.
             // The idle screen shows the video bright: the dim and the shades go with the tiles.
             liveStrip?.let { if (shown >= 1f) LiveShadeLayer(it) else Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) { LiveShadeLayer(it) } }
         } else if (useBaked) {
-            BackdropLayer(baked!!)
+            // A picture lies under the window as a plane of its own; a gradient is a cheap strip in it.
+            val b = baked!!
+            if (b is Backdrop.Picture) BackdropSurface(b) else BackdropLayer(b)
         } else {
             Box(Modifier.fillMaxSize().background(Color(cfg.background)))
             if (fireWall) {
@@ -565,6 +567,7 @@ private fun ShelfLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (
         // the bottom edge of the safe area.
         val lowered by HomeShelf.lowered
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        val scroll = androidx.compose.foundation.rememberScrollState()
         // Where the first row ends with the shelf up and still. It is only taken at rest: taken while the shelf
         // moved, it fed the moving position back into the target, and the slide restarted from a standstill
         // every few frames (it stuttered, and even stepped back).
@@ -575,7 +578,10 @@ private fun ShelfLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (
         val sink = remember { androidx.compose.animation.core.Animatable(0f) }
         LaunchedEffect(lowered, screenPx) {
             if (lowered) {
-                runCatching { list.scrollToItem(0) }
+                // Only the list that is on screen: a lazy list that was never laid out (a small home is a plain
+                // column) waits for its first layout, forever, and the shelf never went down.
+                if (list.layoutInfo.totalItemsCount > 0) runCatching { list.scrollToItem(0) }
+                runCatching { scroll.scrollTo(0) }
                 // The first row placed at the top of the list (and, on a fresh start, placed at all) before
                 // measuring the way down.
                 repeat(3) { if (firstBottom[0] <= 0f || it == 0) withFrameNanos { } }
@@ -606,9 +612,16 @@ private fun ShelfLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (
             // the layer's offset, the fade its own layer's alpha, both read when drawing.
             val moved = remember { Modifier.fillMaxSize().graphicsLayer { translationY = sink.value } }
             val fadeOn = remember { { up && !HomeShelf.lowered.value } }
-            val onFirst = remember { { bottom: Float -> if (sink.value == 0f && !sink.isRunning) firstBottom[0] = bottom } }
+            // Taken only with the rows scrolled to the top, where they are when the shelf goes down: taken with
+            // All apps in view, the row's bottom was higher and the shelf stopped short of the bottom.
+            val onFirst = remember {
+                { bottom: Float ->
+                    val atTop = scroll.value == 0 && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+                    if (atTop && sink.value == 0f && !sink.isRunning) firstBottom[0] = bottom
+                }
+            }
             Sections(home, ui, moved, PaddingValues(start = SAFE_X - BLEED, end = SAFE_X - BLEED, top = open, bottom = 96.dp),
-                dockWidth = 200.dp, list = list, fade = fadeOn, onFirstRow = onFirst)
+                dockWidth = 200.dp, list = list, scroll = scroll, fade = fadeOn, onFirstRow = onFirst)
         }
     }
 }
@@ -671,7 +684,8 @@ private fun RailLayout(home: Home, ui: Ui, quick: List<QuickAction>, onQuick: (Q
 
 @Composable
 private fun Sections(home: Home, ui: Ui, modifier: Modifier, padding: PaddingValues, dockWidth: Dp, showFolders: Boolean = true,
-                     list: androidx.compose.foundation.lazy.LazyListState? = null, fade: () -> Boolean = ALWAYS, onFirstRow: ((Float) -> Unit)? = null) {
+                     list: androidx.compose.foundation.lazy.LazyListState? = null, scroll: androidx.compose.foundation.ScrollState? = null,
+                     fade: () -> Boolean = ALWAYS, onFirstRow: ((Float) -> Unit)? = null) {
     val cfg = ui.cfg
     BoxWithConstraints(modifier) {
         val inner = maxWidth - padding.calcHorizontal() - BLEED * 2
@@ -693,30 +707,43 @@ private fun Sections(home: Home, ui: Ui, modifier: Modifier, padding: PaddingVal
             }
         val below = if (onFirstRow == null) Modifier else Modifier.onFocusChanged { if (it.hasFocus) HomeShelf.raise() }
         fun rowMod(key: String) = if (key == firstKey) firstRow else below
-        LazyColumn(Modifier.fillMaxSize(), state = list ?: androidx.compose.foundation.lazy.rememberLazyListState(), contentPadding = padding) {
+        // Home's parts in order, each under a stable key.
+        val parts = buildList<Pair<String, @Composable () -> Unit>> {
+            fun part(key: String, content: @Composable () -> Unit) { add(key to content) }
             for (s in cfg.sections) when (s) {
-                "nowplaying" -> ui.track?.let { t -> item("nowplaying") { NowPlayingCard(t, ui) } }
-                "dock" -> if (home.dock.isNotEmpty()) item("dock") {
+                "nowplaying" -> ui.track?.let { t -> part("nowplaying") { NowPlayingCard(t, ui) } }
+                "dock" -> if (home.dock.isNotEmpty()) part("dock") {
                     Box(rowMod("dock")) { TileRow("dock", home.dock, ui, dockW, big = true) }
                 }
                 "recent" -> if (home.recent.size >= 2) {
-                    item("recent-title") { SectionTitle(L("Recent", "Недавние")) }
-                    item("recent") { Box(rowMod("recent")) { TileRow("recent", home.recent, ui, 148.dp * (cfg.tileScale / 100f), big = false) } }
+                    part("recent-title") { SectionTitle(L("Recent", "Недавние")) }
+                    part("recent") { Box(rowMod("recent")) { TileRow("recent", home.recent, ui, 148.dp * (cfg.tileScale / 100f), big = false) } }
                 }
                 "rows" -> home.rows.forEachIndexed { i, (name, list) ->
-                    item("row$i-title") { SectionTitle(name) }
-                    item("row$i") { Box(below) { TileRow("row$i", list, ui, 148.dp * (cfg.tileScale / 100f), big = false) } }
+                    part("row$i-title") { SectionTitle(name) }
+                    part("row$i") { Box(below) { TileRow("row$i", list, ui, 148.dp * (cfg.tileScale / 100f), big = false) } }
                 }
                 "folders" -> if (showFolders && home.folders.isNotEmpty()) {
-                    item("folders-title") { SectionTitle(L("Folders", "Папки")) }
-                    item("folders") {
+                    part("folders-title") { SectionTitle(L("Folders", "Папки")) }
+                    part("folders") {
                         LazyRow(below, horizontalArrangement = Arrangement.spacedBy(GAP), contentPadding = PaddingValues(horizontal = BLEED, vertical = 16.dp)) {
                             items(home.folders, key = { it.first }) { f -> FolderTile(f, ui, Modifier.width(148.dp * (cfg.tileScale / 100f))) }
                         }
                     }
                 }
-                "grid" -> if (home.grid.isNotEmpty()) grid(home, ui, gridW, below)
+                "grid" -> if (home.grid.isNotEmpty()) addAll(gridParts(home, ui, gridW, below))
             }
+        }
+        // A home of a few dozen apps is built and drawn whole, once: scrolling then only moves what is drawn.
+        // Built lazily, each part was made and drawn for the first time as it came into view, and on the
+        // A95X going down into All apps froze for two frames of 60-110 ms. Many apps keep the lazy list.
+        val tiles = home.dock.size + home.recent.size + home.rows.sumOf { it.second.size } + home.grid.size
+        if (tiles <= ALL_AT_ONCE) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll ?: androidx.compose.foundation.rememberScrollState()).padding(padding)) {
+                for ((k, content) in parts) androidx.compose.runtime.key(k) { content() }
+            }
+        } else LazyColumn(Modifier.fillMaxSize(), state = list ?: androidx.compose.foundation.lazy.rememberLazyListState(), contentPadding = padding) {
+            for ((k, content) in parts) item(k) { content() }
         }
         // Rows scrolling up fade out over the top 28 dp instead of being sliced by a hard edge.
         // Not while the shelf is lowered: the fade would hang over the open wallpaper.
@@ -730,17 +757,22 @@ private val ALWAYS: () -> Boolean = { true }
 private fun PaddingValues.calcHorizontal(): Dp =
     calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)
 
-private fun LazyListScope.grid(home: Home, ui: Ui, w: Dp, rowModifier: Modifier = Modifier) {
+/** All apps: its title and one part per row of the grid. */
+private fun gridParts(home: Home, ui: Ui, w: Dp, rowModifier: Modifier = Modifier): List<Pair<String, @Composable () -> Unit>> {
     val label = if (home.dock.isEmpty() && home.rows.isEmpty()) L("Apps", "Приложения") else L("All apps", "Все приложения")
-    item("grid-title") { SectionTitle(label) }
-    home.grid.chunked(ui.cfg.columns).forEachIndexed { i, row ->
-        item("grid$i") {
+    val title: @Composable () -> Unit = { SectionTitle(label) }
+    return listOf("grid-title" to title) + home.grid.chunked(ui.cfg.columns).mapIndexed { i, row ->
+        val content: @Composable () -> Unit = {
             Row(rowModifier.padding(horizontal = BLEED, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(GAP)) {
                 for (app in row) Tile("grid", app, ui, Modifier.width(w), big = false)
             }
         }
+        "grid$i" to content
     }
 }
+
+/** Up to this many tiles, Home's sections are built whole rather than as a lazy list. */
+private const val ALL_AT_ONCE = 60
 
 @Composable
 private fun SectionTitle(text: String) {

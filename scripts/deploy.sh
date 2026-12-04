@@ -94,6 +94,14 @@ for ip in "${TARGETS[@]}"; do
     $PKG/*) ;;
     *) adb -s "$D" shell cmd package set-home-activity --user 0 $PKG/.MainActivity >/dev/null 2>&1 && echo "  made it the Home app" ;;
   esac
+  # The system starts Home again right after the install, before the compile above is done, and that process
+  # runs without the compiled code until it ends (on the A95X its slides and scrolls stuttered). Restart it;
+  # if Home is on screen it comes straight back.
+  if adb -s "$D" shell dumpsys window 2>/dev/null | grep mCurrentFocus | grep -q "$PKG"; then
+    adb -s "$D" shell "am force-stop $PKG; input keyevent 3"
+  else
+    adb -s "$D" shell "am force-stop $PKG"
+  fi
 
   if [ "$COPY_LOOPS" = 1 ] && [ -d "$LOOPS" ]; then
     adb -s "$D" shell mkdir -p "$REMOTE_LOOPS" >/dev/null 2>&1

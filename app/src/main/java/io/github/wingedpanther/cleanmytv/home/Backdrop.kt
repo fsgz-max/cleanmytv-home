@@ -135,6 +135,40 @@ internal fun rememberBackdrop(cfg: HomeConfig, wallpaper: ImageBitmap?, enabled:
     return gradient ?: picture
 }
 
+/**
+ * A baked picture on a SurfaceView of its own, painted into it once. The display hardware lays that plane
+ * under Home's window, as with a living wallpaper, so scrolling and the shelf's slide no longer read a
+ * full-screen bitmap on the GPU every frame. On the A95X (Mali-450), scrolling into All apps over the
+ * 32-bit picture drawn in the window: 30% slow frames, GPU 8.4 ms a frame; as a plane the picture costs
+ * the GPU nothing after the first paint.
+ */
+@Composable
+internal fun BackdropSurface(picture: Backdrop.Picture) {
+    androidx.compose.runtime.key(picture) {
+        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+            val bmp = picture.image.asAndroidBitmap()
+            android.view.SurfaceView(c).apply {
+                holder.setFormat(if (bmp.config == Bitmap.Config.RGB_565) android.graphics.PixelFormat.RGB_565 else android.graphics.PixelFormat.RGBX_8888)
+                holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                    private fun paint(h: android.view.SurfaceHolder, w: Int, hgt: Int) {
+                        if (w <= 0 || hgt <= 0) return
+                        runCatching {
+                            val canvas = runCatching { h.surface.lockHardwareCanvas() }.getOrNull() ?: h.lockCanvas() ?: return
+                            try { canvas.drawBitmap(bmp, null, Rect(0, 0, w, hgt), paint) } finally {
+                                if (canvas.isHardwareAccelerated) h.surface.unlockCanvasAndPost(canvas) else h.unlockCanvasAndPost(canvas)
+                            }
+                        }.onFailure { android.util.Log.w(TAG, "wallpaper plane: $it") }
+                    }
+                    override fun surfaceCreated(h: android.view.SurfaceHolder) = paint(h, h.surfaceFrame.width(), h.surfaceFrame.height())
+                    override fun surfaceChanged(h: android.view.SurfaceHolder, format: Int, w: Int, hgt: Int) = paint(h, w, hgt)
+                    override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
+                })
+            }
+        })
+    }
+}
+
 /** Draws the backdrop: one opaque pass, in its own render node so the tiles never re-record it. */
 @Composable
 internal fun BackdropLayer(backdrop: Backdrop) {
