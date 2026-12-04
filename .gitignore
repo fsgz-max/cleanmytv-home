@@ -8,3 +8,5 @@ signing/
 live/
 *.apk
 .DS_Store
+# Tool data from the coding assistant
+.claude-flow/
