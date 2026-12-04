@@ -1,0 +1,30 @@
+Living wallpapers: seamless loops cut from NASA Scientific Visualization Studio (SVS) videos,
+played at half speed with crossfaded seams. Home plays them from the app's external files folder:
+
+  adb push cliffs.mp4 /sdcard/Android/data/io.github.wingedpanther.cleanmytv.home/files/live/
+  (scripts/deploy.sh copies the whole folder)
+
+cliffs.mp4        Cosmic Cliffs in 3D (Carina Nebula, James Webb Space Telescope)
+                  https://svs.gsfc.nasa.gov/31348
+                  Credit: NASA, ESA, CSA, STScI; visualization: F. Summers, G. Bacon et al. (STScI)
+
+catspaw.mp4       Cosmic Caverns: the Cat's Paw Nebula in 3D
+                  https://svs.gsfc.nasa.gov/31356
+                  Credit: NASA, ESA, CSA, STScI; ESO/J. Emerson/VISTA (VISTA data under CC BY 4.0,
+                  https://creativecommons.org/licenses/by/4.0/). Changes: cut to a loop, slowed down.
+
+earth-day.mp4     Earth with atmosphere, spinning
+                  https://svs.gsfc.nasa.gov/5570
+                  Credit: NASA's Scientific Visualization Studio
+
+earth-lights.mp4  Black Marble 2016: Earth at night, rotating
+                  https://svs.gsfc.nasa.gov/30878
+                  Credit: NASA's Scientific Visualization Studio / NASA Earth Observatory
+
+earth-night.mp4   VIIRS Day/Night Band night lights, rotating Earth (frames interpolated)
+                  https://svs.gsfc.nasa.gov/30082
+                  Credit: NASA's Scientific Visualization Studio
+
+NASA material is not protected by copyright in the United States; NASA asks to be credited and that its
+name and logos are not used to suggest endorsement. These loops are not endorsed by NASA, ESA, CSA,
+STScI or ESO.

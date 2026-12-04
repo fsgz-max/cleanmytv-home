@@ -4,8 +4,7 @@ local.properties
 .kotlin/
 # The signing key never goes into git.
 signing/
-# Living-wallpaper loops: large videos, kept on disk only (scripts/deploy.sh pushes them).
-live/
+# Living-wallpaper loops are in git (live/, credits in live/CREDITS.txt).
 *.apk
 .DS_Store
 # Tool data from the coding assistant
