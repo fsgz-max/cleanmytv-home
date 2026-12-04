@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+.kotlin/
+# The signing key never goes into git.
+signing/
+# Living-wallpaper loops: large videos, kept on disk only (scripts/deploy.sh pushes them).
+live/
+*.apk
+.DS_Store

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="key_service_label">CleanMyTV Home remote buttons and app lock</string>
+    <string name="key_service_description">Gives remote buttons the actions you chose in CleanMyTV, and asks for the PIN when a locked app opens. Buttons you didn\'t map work as before. It sees which app is on screen, and nothing inside it.</string>
+    <string name="now_playing_label">CleanMyTV Home now playing</string>
+    <string name="fireplace_label">CleanMyTV Fireplace</string>
+    <!-- Held OK on an app tile -->
+    <string name="app_menu_open">Open</string>
+    <string name="app_menu_info">App info</string>
+    <string name="app_menu_uninstall">Uninstall</string>
+    <string name="app_menu_pin">Enter the PIN to uninstall this app</string>
+</resources>

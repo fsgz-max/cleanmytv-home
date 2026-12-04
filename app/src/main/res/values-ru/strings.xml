@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_menu_open">Открыть</string>
+    <string name="app_menu_info">О приложении</string>
+    <string name="app_menu_uninstall">Удалить</string>
+    <string name="app_menu_pin">Введите PIN, чтобы удалить приложение</string>
+</resources>
